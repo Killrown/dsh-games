@@ -1,0 +1,19 @@
+{
+  "format": "dsh-games-feed",
+  "version": 1,
+  "name": "Killrown's games",
+  "author": "Killrown",
+  "updatedAt": "2026-12-20T20:10:39.100Z",
+  "games": [
+    {
+      "slug": "green-ring-td",
+      "title": "Green Ring TD",
+      "url": "green-ring-td/",
+      "cover": "green-ring-td/cover.jpg",
+      "dimension": "2d",
+      "orientation": "portrait",
+      "publishedAt": "2026-12-20T20:10:39.100Z"
+    }
+  ],
+  "wall": null
+}
