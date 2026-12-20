@@ -38,7 +38,7 @@
   var TAU = Math.PI * 2;
   var A0 = 0.13;              // enemies spawn just below the right-hand gap
   var A1 = TAU - 0.13;        // and finish just above it
-  var SLOT_COUNT = 10;
+  var SLOT_COUNT = 14;
   var SLOT_KEYS = ['cannon', 'frost', 'archer', 'runner', 'brute', 'flyer'];
   var FONT_FAMILY = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
 
@@ -57,7 +57,7 @@
     12: { runner: 14, brute: 6, flyer: 9 },
     13: { runner: 16, brute: 7, flyer: 7 },
     14: { runner: 15, brute: 8, flyer: 10 },
-    15: { runner: 18, brute: 8, flyer: 9 },
+    15: { boss: 1 },
     16: { runner: 18, brute: 9, flyer: 11 },
     17: { runner: 20, brute: 10, flyer: 11 },
     18: { runner: 20, brute: 11, flyer: 13 },
@@ -66,38 +66,44 @@
   };
 
   var ENEMY = {
-    runner: { name: 'Runner', hp: 26, speed: 108, reward: 6, radius: 8, flying: false, color: '#62e7ff' },
-    brute: { name: 'Brute', hp: 118, speed: 54, reward: 14, radius: 12, flying: false, color: '#ff7f96' },
-    flyer: { name: 'Flyer', hp: 46, speed: 84, reward: 9, radius: 9, flying: true, color: '#c99bff' }
+    runner: { name: 'Runner', hp: 30, speed: 108, reward: 6, radius: 8, flying: false, color: '#62e7ff' },
+    brute: { name: 'Brute', hp: 130, speed: 54, reward: 14, radius: 12, flying: false, color: '#ff7f96' },
+    flyer: { name: 'Flyer', hp: 52, speed: 84, reward: 9, radius: 9, flying: true, color: '#c99bff' }
   };
 
   var TOWER_ORDER = ['cannon', 'frost', 'archer'];
   var TOWERS = {
     cannon: {
       name: 'Cannon', role: 'Splash · ground', cost: 60, color: '#ff9d4d', groundOnly: true,
-      upgrades: [55, 85],
+      upgrades: [55, 85, 120, 160],
       levels: [
         { range: 106, damage: 26, rate: 0.95, splash: 34 },
         { range: 116, damage: 40, rate: 0.88, splash: 40 },
-        { range: 128, damage: 58, rate: 0.82, splash: 46 }
+        { range: 128, damage: 58, rate: 0.82, splash: 46 },
+        { range: 140, damage: 80, rate: 0.77, splash: 52 },
+        { range: 152, damage: 108, rate: 0.72, splash: 58 }
       ]
     },
     frost: {
       name: 'Frost', role: 'Slow · ground', cost: 40, color: '#59e0f7', groundOnly: true,
-      upgrades: [40, 60],
+      upgrades: [40, 60, 90, 120],
       levels: [
         { range: 78, damage: 3, rate: 1.0, slow: 0.35, slowTime: 1.3 },
         { range: 88, damage: 5, rate: 0.95, slow: 0.45, slowTime: 1.5 },
-        { range: 98, damage: 8, rate: 0.9, slow: 0.55, slowTime: 1.8 }
+        { range: 98, damage: 8, rate: 0.9, slow: 0.55, slowTime: 1.8 },
+        { range: 108, damage: 12, rate: 0.86, slow: 0.62, slowTime: 2.0 },
+        { range: 120, damage: 17, rate: 0.82, slow: 0.68, slowTime: 2.3 }
       ]
     },
     archer: {
       name: 'Archer', role: 'Air + ground', cost: 50, color: '#9cff6e', groundOnly: false,
-      upgrades: [45, 70],
+      upgrades: [45, 70, 100, 140],
       levels: [
         { range: 140, damage: 12, rate: 0.36 },
         { range: 155, damage: 19, rate: 0.31 },
-        { range: 170, damage: 30, rate: 0.27 }
+        { range: 170, damage: 30, rate: 0.27 },
+        { range: 185, damage: 44, rate: 0.24 },
+        { range: 200, damage: 62, rate: 0.21 }
       ]
     }
   };
@@ -169,7 +175,56 @@
 
   var slots = [];
   for (var si = 0; si < SLOT_COUNT; si++) {
-    slots.push({ angle: TAU * 0.05 + si * TAU / SLOT_COUNT, tower: null, x: 0, y: 0 });
+    slots.push({ angle: (si + 0.5) * TAU / SLOT_COUNT, tower: null, x: 0, y: 0 });
+  }
+
+  var pathPts = [];
+  var pathCum = [];
+  var pathLen = 1;
+
+  function buildPath() {
+    pathPts = [];
+    pathCum = [];
+    var samples = 120;
+    var total = 0;
+    var prev = null;
+    for (var i = 0; i <= samples; i++) {
+      var t = i / samples;
+      var a = A0 + (A1 - A0) * t;
+      var rad = L.ringR * (0.83 + 0.12 * Math.sin(3 * a + 0.5) + 0.06 * Math.sin(5 * a + 1.1));
+      var x = L.cx + Math.cos(a) * rad;
+      var y = L.cy + Math.sin(a) * rad;
+      if (prev) {
+        var dx = x - prev.x;
+        var dy = y - prev.y;
+        total += Math.sqrt(dx * dx + dy * dy);
+      }
+      pathPts.push({ x: x, y: y });
+      pathCum.push(total);
+      prev = { x: x, y: y };
+    }
+    pathLen = Math.max(1, total);
+  }
+
+  function pathPointAt(t) {
+    if (!pathPts.length) return { x: L.cx, y: L.cy, angle: 0 };
+    t = clamp(t, 0, 1);
+    var target = t * pathLen;
+    var lo = 0;
+    var hi = pathCum.length - 1;
+    while (lo < hi - 1) {
+      var mid = (lo + hi) >> 1;
+      if (pathCum[mid] < target) lo = mid; else hi = mid;
+    }
+    var segLen = pathCum[hi] - pathCum[lo];
+    var k = segLen > 0 ? (target - pathCum[lo]) / segLen : 0;
+    var p0 = pathPts[lo];
+    var p1 = pathPts[hi];
+    return {
+      x: p0.x + (p1.x - p0.x) * k,
+      y: p0.y + (p1.y - p0.y) * k,
+      angle: Math.atan2(p1.y - p0.y, p1.x - p0.x)
+    };
   }
 
   function readSafe() {
@@ -224,13 +279,14 @@
     L.GR = ringR / 105;
     L.slotR = Math.max(8, Math.min(17, ringR * 0.12));
 
-    var slotOrbit = ringR * 1.45;
+    var slotOrbit = ringR * 1.42;
     var spacing = TAU * slotOrbit / SLOT_COUNT;
     L.hitR = Math.max(22, Math.min(30, spacing * 0.48));
     for (var i = 0; i < slots.length; i++) {
       slots[i].x = cx + Math.cos(slots[i].angle) * slotOrbit;
       slots[i].y = cy + Math.sin(slots[i].angle) * slotOrbit;
     }
+    buildPath();
 
     var btnY = safe.top + (topH - 48) / 2;
     var pauseRect = { x: W - safe.right - 8 - 48, y: btnY, w: 48, h: 48 };
@@ -427,10 +483,10 @@
    * 5. PATH + WAVES
    * ============================================================ */
   function syncEnemyPos(e) {
-    var a = A0 + e.t * (A1 - A0);
-    e.angle = a;
-    e.x = L.cx + Math.cos(a) * L.ringR;
-    e.y = L.cy + Math.sin(a) * L.ringR;
+    var p = pathPointAt(e.t);
+    e.angle = p.angle;
+    e.x = p.x;
+    e.y = p.y;
   }
 
   function hpMulForWave(w) {
@@ -552,7 +608,7 @@
    * ============================================================ */
   function spawnEnemy(type, waveNum, boss) {
     var base = ENEMY[type] || ENEMY.runner;
-    var hpMul = hpMulForWave(waveNum) * (boss ? 6.5 : 1);
+    var hpMul = hpMulForWave(waveNum) * (boss ? (waveNum === 15 ? 8.0 : 6.5) : 1);
     var hp = Math.max(1, Math.round(base.hp * hpMul));
     var scale = L.GR;
     var e = {
@@ -615,8 +671,9 @@
   function leakEnemy(e) {
     lives = Math.max(0, lives - 1);
     shake = Math.max(shake, 0.35);
-    var px = L.cx + Math.cos(A1) * L.ringR;
-    var py = L.cy + Math.sin(A1) * L.ringR;
+    var exitP = pathPointAt(1);
+    var px = exitP.x;
+    var py = exitP.y;
     addParticles(px, py, '#ff6b81', 12, 150);
     addFloater(px, py - 26, '-1', '#ff6b81', 16);
     sfx.hurt();
@@ -797,7 +854,7 @@
     if (!slot || !slot.tower) return false;
     var t = slot.tower;
     var def = TOWERS[t.type];
-    if (t.level >= 2) {
+    if (t.level >= 4) {
       notice = 'Max level reached';
       noticeT = 1.2;
       sfx.error();
@@ -929,7 +986,7 @@
       }
     }
 
-    var pathLen = Math.max(1, L.ringR * (A1 - A0));
+    var trackLen = Math.max(1, pathLen);
     for (var i = enemies.length - 1; i >= 0; i--) {
       var e = enemies[i];
       if (e.dead) continue;
@@ -941,7 +998,7 @@
         }
       }
       e.wob += dt;
-      e.t += (e.speed * e.slowMul * dt) / pathLen;
+      e.t += (e.speed * e.slowMul * dt) / trackLen;
       if (e.t >= 1) {
         e.dead = true;
         leakEnemy(e);
@@ -1301,19 +1358,41 @@
     ctx.globalAlpha = 1;
   }
 
-  function drawPortalArc(pw, angle, color, fromOff, toOff) {
+  function tracePath(offset) {
+    var n = pathPts.length;
+    ctx.beginPath();
+    for (var i = 0; i < n; i++) {
+      var p = pathPts[i];
+      var prev = pathPts[Math.max(0, i - 1)];
+      var next = pathPts[Math.min(n - 1, i + 1)];
+      var tx = next.x - prev.x;
+      var ty = next.y - prev.y;
+      var len = Math.sqrt(tx * tx + ty * ty) || 1;
+      var nx = -ty / len;
+      var ny = tx / len;
+      var x = p.x + nx * offset;
+      var y = p.y + ny * offset;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+  }
+
+  function drawPortalGate(pw, color, tA, tB) {
+    var a = pathPointAt(tA);
+    var b = pathPointAt(tB);
     ctx.save();
     ctx.lineCap = 'round';
     ctx.strokeStyle = color;
     ctx.globalAlpha = 0.25;
     ctx.lineWidth = pw * 1.7;
     ctx.beginPath();
-    ctx.arc(L.cx, L.cy, L.ringR, angle + fromOff, angle + toOff);
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
     ctx.stroke();
     ctx.globalAlpha = 0.95;
-    ctx.lineWidth = pw * 1.0;
+    ctx.lineWidth = pw;
     ctx.beginPath();
-    ctx.arc(L.cx, L.cy, L.ringR, angle + fromOff, angle + toOff);
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
     ctx.stroke();
     ctx.restore();
   }
@@ -1323,41 +1402,37 @@
     var pw = Math.max(11, ringR * 0.17);
 
     ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'butt';
+
+    tracePath(0);
     ctx.strokeStyle = 'rgba(70,255,170,0.09)';
     ctx.lineWidth = pw * 2.0;
-    ctx.beginPath();
-    ctx.arc(cx, cy, ringR, A0, A1);
     ctx.stroke();
 
-    ctx.lineCap = 'butt';
+    tracePath(0);
     ctx.strokeStyle = '#132238';
     ctx.lineWidth = pw;
-    ctx.beginPath();
-    ctx.arc(cx, cy, ringR, A0, A1);
     ctx.stroke();
+
+    tracePath(0);
     ctx.strokeStyle = 'rgba(7,12,24,0.55)';
     ctx.lineWidth = pw * 0.72;
-    ctx.beginPath();
-    ctx.arc(cx, cy, ringR, A0, A1);
     ctx.stroke();
 
     ctx.lineWidth = Math.max(1.5, pw * 0.07);
+    tracePath(pw / 2);
     ctx.strokeStyle = 'rgba(92,255,168,0.55)';
-    ctx.beginPath();
-    ctx.arc(cx, cy, ringR + pw / 2, A0, A1);
     ctx.stroke();
+    tracePath(-pw / 2);
     ctx.strokeStyle = 'rgba(92,255,168,0.30)';
-    ctx.beginPath();
-    ctx.arc(cx, cy, ringR - pw / 2, A0, A1);
     ctx.stroke();
 
-    for (var i = 0; i < 8; i++) {
-      var a = A0 + (A1 - A0) * (i + 0.5) / 8;
-      var px = cx + Math.cos(a) * ringR;
-      var py = cy + Math.sin(a) * ringR;
+    for (var i = 0; i < 9; i++) {
+      var p = pathPointAt((i + 0.5) / 9);
       ctx.save();
-      ctx.translate(px, py);
-      ctx.rotate(a + Math.PI / 2);
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
       ctx.fillStyle = 'rgba(170,255,210,0.22)';
       ctx.beginPath();
       ctx.moveTo(6, 0);
@@ -1371,7 +1446,7 @@
 
     // central subtle disc
     ctx.beginPath();
-    ctx.arc(cx, cy, ringR * 0.62, 0, TAU);
+    ctx.arc(cx, cy, ringR * 0.5, 0, TAU);
     ctx.fillStyle = 'rgba(8,16,30,0.35)';
     ctx.fill();
     ctx.strokeStyle = 'rgba(92,255,168,0.08)';
@@ -1393,11 +1468,11 @@
     }
     ctx.restore();
 
-    // portals
-    drawPortalArc(pw, A0, '#5be7ff', -0.07, 0.035);
-    drawPortalArc(pw, A1, '#ff6b81', -0.035, 0.07);
+    // portal gates at the start and end of the winding track
+    drawPortalGate(pw, '#5be7ff', 0, 0.035);
+    drawPortalGate(pw, '#ff6b81', 0.965, 1);
 
-    // tiny portal labels inside the ring
+    // tiny portal labels inside the loop
     var labelSize = clamp(ringR * 0.078, 8, 11);
     ctx.save();
     ctx.textAlign = 'center';
@@ -1522,7 +1597,7 @@
 
       ctx.save();
       ctx.translate(e.x, e.y);
-      ctx.rotate(e.angle + Math.PI / 2);
+      ctx.rotate(e.angle);
       drawEnemyArt(ctx, e.type, size, e.wob);
       ctx.restore();
 
@@ -1805,7 +1880,7 @@
   function drawUpgradeButton(r, slot) {
     var t = slot.tower;
     var def = TOWERS[t.type];
-    var max = t.level >= 2;
+    var max = t.level >= 4;
     var cost = max ? 0 : def.upgrades[t.level];
     var can = !max && gold >= cost;
 
@@ -1817,7 +1892,7 @@
     ctx.stroke();
 
     var main = max ? 'MAX LEVEL' : ('UPGRADE · ' + cost + 'g');
-    var sub = max ? 'Lv 3 / 3' : ('to Lv ' + (t.level + 2) + ' / 3');
+    var sub = max ? 'Lv 5 / 5' : ('to Lv ' + (t.level + 2) + ' / 5');
     drawFitText(main, r.x + r.w / 2, r.y + 21, r.w - 16, 12.5, '800', max ? '#7f93ae' : (can ? '#c8ffe0' : '#6d9f88'), 'center');
     drawFitText(sub, r.x + r.w / 2, r.y + 40, r.w - 16, 9.5, '600', '#8fb6a3', 'center');
   }
@@ -1857,16 +1932,16 @@
         var t = slot.tower;
         var def = TOWERS[t.type];
         var st = def.levels[t.level];
-        drawFitText(def.name.toUpperCase() + ' · Lv ' + (t.level + 1) + '/3', x, panelY + 24, L.closeRect.x - x - 8, 13, '800', def.color, 'left');
+        drawFitText(def.name.toUpperCase() + ' · Lv ' + (t.level + 1) + '/5', x, panelY + 24, L.closeRect.x - x - 8, 13, '800', def.color, 'left');
         drawFitText(statsText(t.type, st), x, panelY + 44, L.closeRect.x - x - 8, 10.5, '600', '#c3d8f0', 'left');
 
         var nextLine;
-        if (t.level < 2) {
+        if (t.level < 4) {
           nextLine = 'Lv ' + (t.level + 2) + ': ' + nextStatsText(t.type, def.levels[t.level + 1]) + '  ·  ' + def.upgrades[t.level] + 'g';
         } else {
           nextLine = 'Max level reached';
         }
-        drawFitText(nextLine, x, panelY + 61, panelW, 10, '600', t.level < 2 ? '#9db4d3' : '#7f93ae', 'left');
+        drawFitText(nextLine, x, panelY + 61, panelW, 10, '600', t.level < 4 ? '#9db4d3' : '#7f93ae', 'left');
 
         drawUpgradeButton(L.upgradeRect, slot);
         drawSellButton(L.sellRect, slot);
@@ -1958,8 +2033,10 @@
     var instr1 = subY + Math.max(26, ts * 0.65);
     var instr2 = instr1 + Math.max(18, ts * 0.45);
     drawFitText('Tap a build slot, pick a tower, and defend the Green Ring.', L.W / 2, instr1, L.W - 40, Math.max(10, ts * 0.30), '600', '#c7d8ee', 'center');
-    var bossText = R.waveCount >= 10 ? ' · boss at wave 10' : '';
-    drawFitText(R.waveCount + ' waves' + bossText + ' · 3 towers · 3 levels', L.W / 2, instr2, L.W - 40, Math.max(9, ts * 0.26), '600', '#8099ba', 'center');
+    var bossText = '';
+    if (R.waveCount >= 10) bossText += ' · boss 10';
+    if (R.waveCount >= 15) bossText += ' · solo boss 15';
+    drawFitText(R.waveCount + ' waves' + bossText + ' · 3 towers · 5 levels', L.W / 2, instr2, L.W - 40, Math.max(9, ts * 0.26), '600', '#8099ba', 'center');
 
     var br = overlayButtonRect();
     drawOverlayButton(br, 'START', '#38f08f', '#06240f');
@@ -2233,7 +2310,11 @@
   /* ============================================================
    * 13. AUTOPLAY (used only by the studio playtest)
    * ============================================================ */
-  var AUTO_SLOT_ORDER = [0, 9, 1, 8, 2, 7, 3, 6, 4, 5];
+  var AUTO_SLOT_ORDER = [];
+  for (var autoIndex = 0; autoIndex < Math.ceil(SLOT_COUNT / 2); autoIndex++) {
+    AUTO_SLOT_ORDER.push(autoIndex);
+    if (autoIndex !== SLOT_COUNT - 1 - autoIndex) AUTO_SLOT_ORDER.push(SLOT_COUNT - 1 - autoIndex);
+  }
 
   function autoPlay() {
     if (phase === 'title') { startGame(); return; }
@@ -2287,7 +2368,7 @@
     var bestCost = Infinity;
     for (i = 0; i < slots.length; i++) {
       var t = slots[i].tower;
-      if (!t || t.level >= 2) continue;
+      if (!t || t.level >= 4) continue;
       var cost = TOWERS[t.type].upgrades[t.level];
       if (gold >= cost && cost < bestCost) {
         bestCost = cost;
